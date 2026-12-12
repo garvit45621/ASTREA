@@ -3,12 +3,246 @@ import os
 import json
 import time
 import asyncio
-from typing import Dict, Any, List, Optional, AsyncGenerator
+from typing import Dict, Any, List, Optional, Tuple, AsyncGenerator
 
+from ..core.config import BASE_DIR
 from .service import (
     COPILOT_TOOLS, SYSTEM_PROMPT, execute_copilot_tool,
     validate_grounding, log_copilot_turn, check_rate_limit
 )
+
+try:
+    from dotenv import load_dotenv
+    load_dotenv(BASE_DIR.parent / ".env")
+except ImportError:
+    pass
+
+
+def _env_flag(name: str, default: bool = True) -> bool:
+    val = os.getenv(name)
+    if val is None:
+        return default
+    return val.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _to_adaption_tools() -> List[Dict[str, Any]]:
+    return [
+        {
+            "type": "function",
+            "name": tool["name"],
+            "description": tool["description"],
+            "parameters": tool["input_schema"],
+        }
+        for tool in COPILOT_TOOLS
+    ]
+
+
+def _extract_adaption_text(response: Any) -> str:
+    text_parts: List[str] = []
+    for item in getattr(response, "output", []) or []:
+        if getattr(item, "type", None) == "message":
+            for block in getattr(item, "content", []) or []:
+                block_text = getattr(block, "text", None)
+                if block_text:
+                    text_parts.append(block_text)
+    if text_parts:
+        return "".join(text_parts)
+    return getattr(response, "output_text", "") or ""
+
+
+def _compact_tool_result_for_llm(tool_name: str, res: Dict[str, Any]) -> Dict[str, Any]:
+    if tool_name != "get_ml_breakup_risk":
+        return res
+
+    def _trim_obj(obj: Dict[str, Any]) -> Dict[str, Any]:
+        trimmed = dict(obj)
+        if "breakup_probability_90d" in trimmed:
+            trimmed["breakup_probability_pct"] = round(float(trimmed["breakup_probability_90d"]) * 100.0, 2)
+        if "shap_contributions" in trimmed and isinstance(trimmed["shap_contributions"], list):
+            trimmed["shap_contributions"] = trimmed["shap_contributions"][:3]
+        return trimmed
+
+    if "objects" in res and isinstance(res["objects"], list):
+        return {**res, "objects": [_trim_obj(o) for o in res["objects"]]}
+    if "norad_id" in res:
+        return _trim_obj(res)
+    return res
+
+
+def _collect_source_chips(tool_name: str, res: Dict[str, Any], source_chips: List[Dict[str, Any]]) -> None:
+    if "satellites" in res:
+        for s in res["satellites"][:5]:
+            source_chips.append({
+                "text": f"{s.get('d_min_km', '')} km",
+                "label": s.get("name", f"NORAD {s.get('norad_id')}"),
+                "norad_id": s.get("norad_id"),
+                "tca_hours": s.get("hours_from_epoch", 24.0),
+                "tca_utc": s.get("tca_utc", ""),
+            })
+    elif tool_name == "get_satellite" and "d_min_km" in res:
+        source_chips.append({
+            "text": f"{res['d_min_km']} km",
+            "label": res.get("name", f"NORAD {res.get('norad_id')}"),
+            "norad_id": res.get("norad_id"),
+            "tca_hours": res.get("hours_from_epoch", 24.0),
+            "tca_utc": res.get("tca_utc", ""),
+        })
+    elif tool_name == "get_ml_breakup_risk":
+        objs = res.get("objects") if "objects" in res else ([res] if "norad_id" in res else [])
+        for o in objs[:3]:
+            prob_pct = round(float(o.get("breakup_probability_90d", 0.0)) * 100.0, 1)
+            source_chips.append({
+                "text": f"{prob_pct}%",
+                "label": o.get("name", f"NORAD {o.get('norad_id')}"),
+                "norad_id": o.get("norad_id"),
+                "tca_hours": 12.0,
+                "tca_utc": "",
+            })
+
+
+async def _run_adaption_copilot(
+    api_key: str,
+    messages: List[Dict[str, str]],
+    event_id: str,
+    start_time: float,
+    collected_tool_results: List[Dict[str, Any]],
+    source_chips: List[Dict[str, Any]],
+) -> AsyncGenerator[Tuple[str, Optional[str], Optional[bool]], None]:
+    """
+    Runs Astrea Copilot via Adaption AI Responses API with tool calling,
+    agentic memory, and self-improvement enabled.
+    Yields tuples of (sse_event_str, answer_chunk_or_none, grounding_override_or_none).
+    """
+    from adaption import AsyncAdaption
+
+    model_name = os.getenv("ADAPTION_MODEL", "stack/gemma-4-26b-a4b-it-1").strip()
+    agentic_memory = _env_flag("ADAPTION_AGENTIC_MEMORY", True)
+    self_improvement = _env_flag("ADAPTION_SELF_IMPROVEMENT", True)
+    adaption_tools = _to_adaption_tools()
+
+    adaption_input: List[Dict[str, Any]] = [
+        {"role": m["role"], "content": m["content"]}
+        for m in messages
+        if m.get("role") in ("user", "assistant") and m.get("content")
+    ]
+
+    client = AsyncAdaption(api_key=api_key)
+    final_chunks: List[str] = []
+    grounding_passed = True
+    timeout_budget = 90.0
+
+    try:
+        turn_count = 0
+        max_turns = 6
+
+        while turn_count < max_turns:
+            turn_count += 1
+            remaining = timeout_budget - (time.time() - start_time)
+            if remaining <= 0.5:
+                chunk = " [Turn reached timeout]"
+                final_chunks.append(chunk)
+                yield f"event: delta\ndata: {json.dumps({'text': chunk})}\n\n", chunk, None
+                break
+
+            response = await asyncio.wait_for(
+                client.responses.create(
+                    model=model_name,
+                    instructions=SYSTEM_PROMPT,
+                    input=adaption_input,
+                    tools=adaption_tools,
+                    agentic_memory=agentic_memory,
+                    self_improvement=self_improvement,
+                    max_output_tokens=2048,
+                ),
+                timeout=min(45.0, remaining),
+            )
+
+            output_items = getattr(response, "output", []) or []
+            tool_calls = [item for item in output_items if getattr(item, "type", None) == "function_call"]
+            text_out = _extract_adaption_text(response)
+
+            if text_out:
+                final_chunks.append(text_out)
+                yield f"event: delta\ndata: {json.dumps({'text': text_out})}\n\n", text_out, None
+
+            if not tool_calls:
+                break
+
+            for tc in tool_calls:
+                raw_args = getattr(tc, "arguments", "{}") or "{}"
+                try:
+                    parsed_args = json.loads(raw_args)
+                    if not isinstance(parsed_args, dict):
+                        parsed_args = {}
+                except json.JSONDecodeError:
+                    parsed_args = {}
+
+                yield f"event: tool_start\ndata: {json.dumps({'tool': tc.name, 'input': parsed_args})}\n\n", None, None
+
+                res, ui_event = await execute_copilot_tool(tc.name, parsed_args, event_id)
+                llm_res = _compact_tool_result_for_llm(tc.name, res)
+                collected_tool_results.append({"tool": tc.name, "result": llm_res})
+
+                yield f"event: tool_result\ndata: {json.dumps({'tool': tc.name, 'result': res})}\n\n", None, None
+
+                if ui_event:
+                    yield f"event: ui_action\ndata: {json.dumps(ui_event)}\n\n", None, None
+
+                _collect_source_chips(tc.name, res, source_chips)
+
+                adaption_input.append({
+                    "type": "function_call",
+                    "call_id": tc.call_id,
+                    "name": tc.name,
+                    "arguments": raw_args,
+                })
+                adaption_input.append({
+                    "type": "function_call_output",
+                    "call_id": tc.call_id,
+                    "output": json.dumps(llm_res),
+                })
+
+        full_answer = "".join(final_chunks)
+        if collected_tool_results:
+            is_grounded, unverified = validate_grounding(full_answer, collected_tool_results)
+            if not is_grounded:
+                prompt_fix = (
+                    f"GROUNDING NOTICE: The following values were not grounded in tool results: {unverified}. "
+                    "Rewrite your previous answer using ONLY exact verified numbers from the tool outputs."
+                )
+                try:
+                    remaining = max(5.0, timeout_budget - (time.time() - start_time))
+                    fix_resp = await asyncio.wait_for(
+                        client.responses.create(
+                            model=model_name,
+                            instructions=SYSTEM_PROMPT,
+                            input=adaption_input + [{"role": "user", "content": prompt_fix}],
+                            agentic_memory=agentic_memory,
+                            self_improvement=self_improvement,
+                            max_output_tokens=800,
+                        ),
+                        timeout=remaining,
+                    )
+                    fix_text = _extract_adaption_text(fix_resp)
+                    fix_grounded, _ = validate_grounding(fix_text, collected_tool_results)
+                    if fix_grounded and fix_text:
+                        note = "\n[Regenerated with verified grounding]\n" + fix_text
+                        yield f"event: delta\ndata: {json.dumps({'text': note})}\n\n", note, True
+                    else:
+                        grounding_passed = False
+                        fallback_msg = (
+                            "\n[Notice: Unverified numbers were detected. Showing raw verified telemetry from screening data:]\n"
+                            + json.dumps(collected_tool_results, indent=2)
+                        )
+                        yield f"event: delta\ndata: {json.dumps({'text': fallback_msg})}\n\n", fallback_msg, False
+                except Exception:
+                    grounding_passed = False
+
+        if not grounding_passed:
+            yield "", None, False
+    finally:
+        await client.close()
+
 
 async def stream_copilot_response(
     messages: List[Dict[str, str]],
@@ -48,19 +282,46 @@ async def stream_copilot_response(
         yield f"event: error\ndata: {json.dumps({'error': 'No user message provided.'})}\n\n"
         return
 
-    api_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
+    adaption_api_key = os.getenv("ADAPTION_API_KEY", "").strip()
+    anthropic_api_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
     model_name = os.getenv("ASTREA_LLM_MODEL", "claude-3-5-sonnet-20241022").strip()
 
     collected_tool_results: List[Dict[str, Any]] = []
     source_chips: List[Dict[str, Any]] = []
     final_answer_chunks: List[str] = []
     grounding_passed = True
+    handled = False
 
     try:
-        if api_key:
+        if adaption_api_key:
+            try:
+                async for sse_chunk, text_chunk, grounding_override in _run_adaption_copilot(
+                    api_key=adaption_api_key,
+                    messages=messages,
+                    event_id=event_id,
+                    start_time=start_time,
+                    collected_tool_results=collected_tool_results,
+                    source_chips=source_chips,
+                ):
+                    if sse_chunk:
+                        yield sse_chunk
+                    if text_chunk:
+                        final_answer_chunks.append(text_chunk)
+                    if grounding_override is not None:
+                        grounding_passed = grounding_override
+                handled = True
+            except Exception as exc:
+                # If Adaption SDK is unavailable or unreachable (e.g., offline sandbox), fall back cleanly
+                print(f"Adaption AI fallback triggered: {type(exc).__name__}: {exc}")
+                collected_tool_results.clear()
+                source_chips.clear()
+                final_answer_chunks.clear()
+                grounding_passed = True
+
+        if not handled and anthropic_api_key:
             # Use official Anthropic Client with streaming tool calling
             import anthropic
-            client = anthropic.AsyncAnthropic(api_key=api_key)
+            client = anthropic.AsyncAnthropic(api_key=anthropic_api_key)
 
             # Build messages in Anthropic format
             anthropic_messages = [{"role": m["role"], "content": m["content"]} for m in messages]
@@ -114,24 +375,7 @@ async def stream_copilot_response(
                     if ui_event:
                         yield f"event: ui_action\ndata: {json.dumps(ui_event)}\n\n"
 
-                    # Generate source chip candidates from satellite data
-                    if "satellites" in res:
-                        for s in res["satellites"][:5]:
-                            source_chips.append({
-                                "text": f"{s.get('d_min_km', '')} km",
-                                "label": s.get("name", f"NORAD {s.get('norad_id')}"),
-                                "norad_id": s.get("norad_id"),
-                                "tca_hours": s.get("hours_from_epoch", 24.0),
-                                "tca_utc": s.get("tca_utc", "")
-                            })
-                    elif tc.name == "get_satellite" and "d_min_km" in res:
-                        source_chips.append({
-                            "text": f"{res['d_min_km']} km",
-                            "label": res.get("name", f"NORAD {res.get('norad_id')}"),
-                            "norad_id": res.get("norad_id"),
-                            "tca_hours": res.get("hours_from_epoch", 24.0),
-                            "tca_utc": res.get("tca_utc", "")
-                        })
+                    _collect_source_chips(tc.name, res, source_chips)
 
                     tool_result_contents.append({
                         "type": "tool_result",
@@ -168,8 +412,10 @@ async def stream_copilot_response(
                 except Exception:
                     grounding_passed = False
 
-        else:
-            # Deterministic Fallback Mode (Runs full tool suite when ANTHROPIC_API_KEY is not configured)
+            handled = True
+
+        if not handled:
+            # Deterministic Fallback Mode (Runs full tool suite when no external LLM key is active)
             q = last_user_msg.lower()
             yield f"event: delta\ndata: {json.dumps({'text': 'Analyzing active mission screening telemetry for event...\n\n'})}\n\n"
 
@@ -201,14 +447,7 @@ async def stream_copilot_response(
                     f"Prioritize passivation verification and conjunction screening for high-probability objects with anomalous TLE drift.\n\n"
                     f"Decision support only, not a flight-safety authority."
                 )
-                for o in objs[:3]:
-                    source_chips.append({
-                        "text": f"{round(float(o['breakup_probability_90d']) * 100.0, 1)}%",
-                        "label": o["name"],
-                        "norad_id": o["norad_id"],
-                        "tca_hours": 12.0,
-                        "tca_utc": ""
-                    })
+                _collect_source_chips("get_ml_breakup_risk", ml_res, source_chips)
 
             elif "maneuver" in q or "prograde" in q or "retrograde" in q or "burn" in q:
                 # Top satellite maneuver simulation
@@ -347,6 +586,8 @@ async def stream_copilot_response(
                 await asyncio.sleep(0.015)
 
             full_answer = answer
+        else:
+            full_answer = "".join(final_answer_chunks)
 
         # Emit source chips if any
         if source_chips:
@@ -367,4 +608,3 @@ async def stream_copilot_response(
 
     except Exception as e:
         yield f"event: error\ndata: {json.dumps({'error': f'Copilot execution error: {str(e)}'})}\n\n"
-

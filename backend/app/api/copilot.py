@@ -13,7 +13,7 @@ router = APIRouter(tags=["copilot"])
 async def copilot_chat(request: CopilotChatRequest, req: Request):
     """
     Streaming SSE endpoint for Ask Astrea copilot.
-    Uses Anthropic API (or deterministic mission screening fallback if key not configured).
+    Uses Adaption AI (or Anthropic API / deterministic mission screening fallback if keys are not configured).
     """
     client_ip = req.client.host if req.client else "127.0.0.1"
     event_id = request.event_id or "cosmos-1408"
