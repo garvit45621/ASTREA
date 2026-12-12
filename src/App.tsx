@@ -703,7 +703,6 @@ export function App() {
                           title="Inspect ML Model Card, PR-AUC, Recall@Top5% and Limitations"
                           className="px-2.5 py-1 bg-[#101D36] hover:bg-[#162A4E] border border-[#10B981]/40 text-[#10B981] font-bold uppercase rounded-xs transition-colors cursor-pointer flex items-center gap-1 shadow-xs"
                         >
-                          <span>📊</span>
                           <span>MODEL CARD</span>
                         </button>
 
@@ -712,7 +711,6 @@ export function App() {
                           title="Open Interactive Breakup Scenario Lab"
                           className="px-2.5 py-1 bg-[#101D36] hover:bg-[#162A4E] border border-[#E5AC44]/40 text-[#E5AC44] font-bold uppercase rounded-xs transition-colors cursor-pointer flex items-center gap-1 shadow-xs"
                         >
-                          <span>🧪</span>
                           <span>SCENARIO LAB</span>
                         </button>
 
@@ -722,7 +720,7 @@ export function App() {
                           className="px-2.5 py-1 bg-[#101D36] hover:bg-[#162A4E] border border-white/15 text-[#E23821] font-bold uppercase rounded-xs transition-colors cursor-pointer flex items-center gap-1 shadow-xs"
                         >
                           <span className="w-1.5 h-1.5 rounded-full bg-[#E23821] animate-ping" />
-                          <span>👨‍🚀 CREW RADAR</span>
+                          <span>CREW RADAR</span>
                         </button>
 
                         <button
@@ -730,7 +728,6 @@ export function App() {
                           title="Open Atmospheric Re-entry Lifespan Heatmap"
                           className="px-2.5 py-1 bg-[#101D36] hover:bg-[#162A4E] border border-white/15 text-[#E5AC44] font-bold uppercase rounded-xs transition-colors cursor-pointer flex items-center gap-1 shadow-xs"
                         >
-                          <span>🔥</span>
                           <span>RE-ENTRY</span>
                         </button>
 
@@ -739,7 +736,6 @@ export function App() {
                           title="Open Active Debris Removal Laser Broom Sandbox"
                           className="px-2.5 py-1 bg-[#101D36] hover:bg-[#162A4E] border border-white/15 text-[#38bdf8] font-bold uppercase rounded-xs transition-colors cursor-pointer flex items-center gap-1 shadow-xs"
                         >
-                          <span>⚡</span>
                           <span>LASER ADR</span>
                         </button>
                       </div>
