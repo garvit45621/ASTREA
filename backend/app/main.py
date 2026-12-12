@@ -38,34 +38,31 @@ app.include_router(scenario_lab.router)
 app.include_router(risk.router)
 app.include_router(historical.router)
 
+def _serve_download_file(filename: str, media_type: str):
+    path = os.path.abspath(f"public/{filename}")
+    if not os.path.exists(path):
+        path = os.path.abspath(filename)
+    if os.path.exists(path):
+        return FileResponse(path, media_type=media_type, filename=filename)
+    return {"error": "File not found"}
+
+
 @app.get("/download/astrea_presentation_screenshots.zip")
 @app.get("/api/download/astrea_presentation_screenshots.zip")
 async def download_screenshots():
-    zip_path = os.path.abspath("public/astrea_presentation_screenshots.zip")
-    if not os.path.exists(zip_path):
-        zip_path = os.path.abspath("astrea_presentation_screenshots.zip")
-    if os.path.exists(zip_path):
-        return FileResponse(
-            zip_path,
-            media_type="application/zip",
-            filename="astrea_presentation_screenshots.zip"
-        )
-    return {"error": "File not found"}
+    return _serve_download_file("astrea_presentation_screenshots.zip", "application/zip")
 
 
 @app.get("/download/ASTREA_Complete_Technical_Documentation.pdf")
 @app.get("/api/download/ASTREA_Complete_Technical_Documentation.pdf")
 async def download_documentation_pdf():
-    pdf_path = os.path.abspath("public/ASTREA_Complete_Technical_Documentation.pdf")
-    if not os.path.exists(pdf_path):
-        pdf_path = os.path.abspath("ASTREA_Complete_Technical_Documentation.pdf")
-    if os.path.exists(pdf_path):
-        return FileResponse(
-            pdf_path,
-            media_type="application/pdf",
-            filename="ASTREA_Complete_Technical_Documentation.pdf"
-        )
-    return {"error": "File not found"}
+    return _serve_download_file("ASTREA_Complete_Technical_Documentation.pdf", "application/pdf")
+
+
+@app.get("/download/ASTREA_Judge_Presentation_Guide.pdf")
+@app.get("/api/download/ASTREA_Judge_Presentation_Guide.pdf")
+async def download_judge_guide_pdf():
+    return _serve_download_file("ASTREA_Judge_Presentation_Guide.pdf", "application/pdf")
 
 @app.get("/")
 async def root():
