@@ -24,9 +24,10 @@
 }
 
 .astrea-hero-wordmark {
-  font-size: clamp(2.45rem, 11.8vw, 11.75rem);
+  font-size: clamp(1.85rem, 9.2vw, 11.75rem);
   line-height: 0.88;
   letter-spacing: -0.025em;
+  max-width: 100%;
   text-shadow: 0 12px 40px rgba(7, 11, 22, 0.9);
 }
 

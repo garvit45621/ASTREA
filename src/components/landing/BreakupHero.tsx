@@ -62,14 +62,14 @@ export const BreakupHero: FC<BreakupHeroProps> = ({ onEnterConsole }) => {
   return (
     <section
       aria-label="ASTREA Orbital Debris Monitor Hero"
-      className="astrea-hero-surface relative w-full min-h-[calc(100vh-5rem)] flex flex-col items-center justify-between overflow-hidden px-4 sm:px-8 pt-2 sm:pt-4 pb-8"
+      className="astrea-hero-surface relative w-full max-w-[100vw] min-h-[calc(100vh-5rem)] flex flex-col items-center justify-between overflow-hidden px-4 sm:px-8 pt-2 sm:pt-4 pb-8"
     >
       {/* Subtle tactical grid and faint stars matching existing dark navy palette */}
       <div aria-hidden="true" className="astrea-hero-stars absolute inset-0 pointer-events-none" />
       <div aria-hidden="true" className="astrea-hero-grid absolute inset-0 pointer-events-none" />
 
       {/* Hero Stage: floating astronaut behind giant ASTREA. wordmark + curved Earth horizon */}
-      <div className="relative z-10 w-full max-w-6xl mx-auto flex-1 flex flex-col items-center justify-center text-center min-h-[430px] sm:min-h-[540px]">
+      <div className="relative z-10 w-full max-w-6xl mx-auto flex-1 flex flex-col items-center justify-center text-center min-h-[410px] sm:min-h-[540px]">
         {/* Subtle floating satellite accent in upper right */}
         <motion.div
           aria-hidden="true"
@@ -127,10 +127,10 @@ export const BreakupHero: FC<BreakupHeroProps> = ({ onEnterConsole }) => {
         </div>
 
         {/* Foreground Typography & CTA layered cleanly over the astronaut's torso/legs */}
-        <div className="relative z-20 w-full max-w-full flex flex-col items-center justify-center pt-28 sm:pt-32 px-1">
+        <div className="relative z-20 w-full min-w-0 max-w-full overflow-hidden flex flex-col items-center justify-center pt-24 sm:pt-32 px-2">
           {/* Monospace label */}
-          <motion.div {...reveal(0)} className="mb-3 max-w-full">
-            <span className="inline-flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 bg-[#070B16]/90 border border-[#1B273D] rounded-xs font-mono text-[8.5px] sm:text-[11px] font-bold uppercase tracking-[0.1em] sm:tracking-[0.2em] text-[#CBD5E1] shadow-sm max-w-full text-center">
+          <motion.div {...reveal(0)} className="mb-3 min-w-0 max-w-full">
+            <span className="inline-flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 bg-[#070B16]/90 border border-[#1B273D] rounded-xs font-mono text-[8.5px] sm:text-[11px] font-bold uppercase tracking-[0.1em] sm:tracking-[0.2em] text-[#CBD5E1] shadow-sm max-w-full text-center break-words">
               <span className="w-1.5 h-1.5 rounded-full bg-[#E23821] shrink-0" />
               <span>ORBITAL DEBRIS MONITOR · AUTONOMOUS DEFLECTION</span>
             </span>
@@ -139,7 +139,7 @@ export const BreakupHero: FC<BreakupHeroProps> = ({ onEnterConsole }) => {
           {/* Giant bold ASTREA. wordmark */}
           <motion.h1
             {...reveal(1)}
-            className="astrea-hero-wordmark font-display font-extrabold text-[#F8FAFC] uppercase select-none mb-3 sm:mb-4"
+            className="astrea-hero-wordmark max-w-full font-display font-extrabold text-[#F8FAFC] uppercase select-none mb-3 sm:mb-4"
           >
             ASTREA<span className="text-[#E23821]">.</span>
           </motion.h1>
