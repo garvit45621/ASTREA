@@ -126,19 +126,11 @@ export const BreakupHero: FC<BreakupHeroProps> = ({ onEnterConsole }) => {
           />
         </div>
 
-        {/* Foreground Typography & CTA layered cleanly over the astronaut's torso/legs */}
-        <div className="relative z-20 w-full min-w-0 max-w-full overflow-hidden flex flex-col items-center justify-center pt-24 sm:pt-32 px-2">
-          {/* Monospace label */}
-          <motion.div {...reveal(0)} className="mb-3 min-w-0 max-w-full">
-            <span className="inline-flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 bg-[#070B16]/90 border border-[#1B273D] rounded-xs font-mono text-[8.5px] sm:text-[11px] font-bold uppercase tracking-[0.1em] sm:tracking-[0.2em] text-[#CBD5E1] shadow-sm max-w-full text-center break-words">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#E23821] shrink-0" />
-              <span>ORBITAL DEBRIS MONITOR · AUTONOMOUS DEFLECTION</span>
-            </span>
-          </motion.div>
-
+        {/* Foreground Typography & CTA layered cleanly over the astronaut's legs */}
+        <div className="relative z-20 w-full min-w-0 max-w-full overflow-hidden flex flex-col items-center justify-center pt-28 sm:pt-36 px-2">
           {/* Giant bold ASTREA. wordmark */}
           <motion.h1
-            {...reveal(1)}
+            {...reveal(0)}
             className="astrea-hero-wordmark max-w-full font-display font-extrabold text-[#F8FAFC] uppercase select-none mb-3 sm:mb-4"
           >
             ASTREA<span className="text-[#E23821]">.</span>
@@ -146,14 +138,14 @@ export const BreakupHero: FC<BreakupHeroProps> = ({ onEnterConsole }) => {
 
           {/* Muted tagline sitting cleanly over the Earth horizon arc */}
           <motion.p
-            {...reveal(2)}
+            {...reveal(1)}
             className="font-body text-sm sm:text-lg text-[#CBD5E1] tracking-wide mb-5"
           >
             Protect the infinite
           </motion.p>
 
           {/* Primary red CTA button */}
-          <motion.div {...reveal(3)} className="flex justify-center w-full">
+          <motion.div {...reveal(2)} className="flex justify-center w-full">
             <button
               type="button"
               onClick={onEnterConsole}
